@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Coop Door</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.3.4/mqtt.min.js"></script>
+<style>
+  :root{
+    --barnwood: #5b3a2e;
+    --barnwood-dark: #3d2620;
+    --straw: #e8c468;
+    --straw-dark: #c9a24a;
+    --coop-white: #f7f2e7;
+    --dusk: #2f3b2e;
+    --dawn-orange: #e2793d;
+    --ok-green: #6b8f57;
+    --stop-red: #b1503e;
+    --line: rgba(0,0,0,0.12);
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    min-height:100vh;
+    background:
+      radial-gradient(ellipse at top, #f2e3bd 0%, var(--coop-white) 45%, #ded0ae 100%);
+    font-family: 'Courier New', Courier, monospace;
+    color: var(--barnwood-dark);
+    display:flex;
+    justify-content:center;
+    padding: 32px 16px 60px;
+  }
+  .plank{
+    width:100%;
+    max-width:460px;
+  }
+  header{
+    text-align:center;
+    margin-bottom:22px;
+  }
+  header .eyebrow{
+    letter-spacing:.18em;
+    font-size:11px;
+    text-transform:uppercase;
+    color: var(--barnwood);
+    opacity:.75;
+  }
+  header h1{
+    font-family: Georgia, 'Times New Roman', serif;
+    font-weight:700;
+    font-size:34px;
+    margin:6px 0 2px;
+    color: var(--barnwood-dark);
+    letter-spacing:-0.01em;
+  }
+  header .sub{
+    font-size:13px;
+    color: var(--barnwood);
+    opacity:.8;
+  }
+
+  .card{
+    background: var(--coop-white);
+    border: 2px solid var(--barnwood-dark);
+    border-radius:4px;
+    box-shadow: 6px 6px 0 var(--barnwood);
+    padding:20px;
+    margin-bottom:20px;
+    position:relative;
+  }
+  .card::before{
+    content:"";
+    position:absolute;
+    top:10px; left:10px; right:10px; bottom:10px;
+    border:1px dashed var(--line);
+    pointer-events:none;
+  }
+  .card h2{
+    font-family: Georgia, serif;
+    font-size:14px;
+    text-transform:uppercase;
+    letter-spacing:.12em;
+    margin:0 0 14px;
+    color: var(--barnwood);
+  }
+
+  /* status */
+  .status-row{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    margin-bottom:4px;
+  }
+  .lamp{
+    width:14px;height:14px;border-radius:50%;
+    background:#999;
+    box-shadow: 0 0 0 3px rgba(0,0,0,0.05);
+    transition: background .2s;
+  }
+  .lamp.connected{ background: var(--ok-green); box-shadow:0 0 10px var(--ok-green);}
+  .lamp.disconnected{ background: var(--stop-red); }
+  #connText{ font-size:12px; opacity:.75; }
+  #doorStatus{
+    font-family: Georgia, serif;
+    font-size:22px;
+    font-weight:bold;
+    margin-top:8px;
+    color: var(--dusk);
+  }
+
+  /* buttons */
+  .btn-row{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px;
+    margin-top:14px;
+  }
+  button{
+    font-family: 'Courier New', Courier, monospace;
+    font-weight:bold;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    font-size:14px;
+    padding:16px 10px;
+    border-radius:3px;
+    border:2px solid var(--barnwood-dark);
+    cursor:pointer;
+    transition: transform .08s ease, box-shadow .08s ease;
+    box-shadow: 3px 3px 0 var(--barnwood-dark);
+  }
+  button:active{
+    transform: translate(3px,3px);
+    box-shadow: 0 0 0 var(--barnwood-dark);
+  }
+  button:disabled{
+    opacity:.45;
+    cursor:not-allowed;
+    box-shadow:none;
+    transform:none;
+  }
+  .btn-open{ background: var(--straw); color: var(--barnwood-dark); }
+  .btn-close{ background: var(--dawn-orange); color: var(--coop-white); }
+
+  /* schedule */
+  label{
+    display:block;
+    font-size:11px;
+    text-transform:uppercase;
+    letter-spacing:.1em;
+    color: var(--barnwood);
+    margin-bottom:5px;
+    margin-top:14px;
+  }
+  label:first-of-type{ margin-top:0; }
+  input[type="time"], input[type="text"], input[type="number"]{
+    width:100%;
+    padding:10px;
+    border:1.5px solid var(--barnwood);
+    border-radius:3px;
+    background: #fffdf7;
+    font-family: inherit;
+    font-size:15px;
+    color: var(--barnwood-dark);
+  }
+  .save-btn{
+    margin-top:14px;
+    width:100%;
+    background: var(--ok-green);
+    color: var(--coop-white);
+  }
+
+  .conn-fields{ display:grid; gap:10px; }
+  .conn-fields .two{ display:grid; grid-template-columns:2fr 1fr; gap:10px; }
+  .connect-btn{
+    margin-top:14px;
+    width:100%;
+    background: var(--barnwood);
+    color: var(--coop-white);
+  }
+  .hint{
+    font-size:11px;
+    opacity:.65;
+    margin-top:8px;
+    line-height:1.5;
+  }
+</style>
+</head>
+<body>
+<div class="plank">
+
+  <header>
+    <div class="eyebrow">Rise &amp; Roost</div>
+    <h1>Coop Door</h1>
+    <div class="sub">manual control &amp; daily schedule</div>
+  </header>
+
+  <div class="card">
+    <h2>Broker Connection</h2>
+    <div class="conn-fields">
+      <div>
+        <label>Broker WebSocket URL</label>
+        <input type="text" id="brokerUrl" value="wss://54eba362d5e3433a895b60865f18f8d6.s1.eu.hivemq.cloud:8884/mqtt">
+      </div>
+      <div class="two">
+        <div>
+          <label>Username</label>
+          <input type="text" id="mqttUser" placeholder="HiveMQ Cloud username">
+        </div>
+        <div>
+          <label>Password</label>
+          <input type="text" id="mqttPass" placeholder="HiveMQ Cloud password">
+        </div>
+      </div>
+    </div>
+    <button class="connect-btn" id="connectBtn">Connect</button>
+    <div class="hint">HiveMQ Cloud is TLS-only and requires a username/password (set under HiveMQ Cloud &rarr; Access Management). Uses wss:// on port 8884 — the ESP32 connects to the same broker on port 8883.</div>
+  </div>
+
+  <div class="card">
+    <h2>Status</h2>
+    <div class="status-row">
+      <div class="lamp disconnected" id="connLamp"></div>
+      <span id="connText">Not connected</span>
+    </div>
+    <div id="doorStatus">— unknown —</div>
+    <div id="availStatus" style="font-size:12px;opacity:.65;margin-top:2px;">board: — unknown —</div>
+    <div id="battStatus" style="font-size:12px;opacity:.65;margin-top:2px;">battery: — unknown —</div>
+    <div id="sunStatus" style="font-size:12px;opacity:.65;margin-top:2px;">sun: — unknown —</div>
+
+    <div class="btn-row">
+      <button class="btn-open" id="btnOpen" disabled>Open</button>
+      <button class="btn-close" id="btnClose" disabled>Close</button>
+    </div>
+    <div class="hint">The door sleeps between check-ins to save battery (every 15 min by default, adjustable below), so presses may take up to one interval to run rather than firing instantly.</div>
+  </div>
+
+  <div class="card">
+    <h2>Schedule</h2>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:0;">
+      <input type="checkbox" id="sunEn" style="width:auto;" checked>
+      Follow sunrise &amp; sunset
+    </label>
+    <div id="sunFields">
+      <label>Open: minutes after sunrise (negative = before)</label>
+      <input type="number" id="openOff" min="-60" max="60" step="1" value="10">
+      <label>Close: minutes after sunset (negative = before)</label>
+      <input type="number" id="closeOff" min="-60" max="60" step="1" value="40">
+    </div>
+    <label>How often the board checks in (minutes, 1 to 60)</label>
+    <input type="number" id="checkMin" min="1" max="60" step="1" value="15">
+    <label>Door open run time (seconds, 1 to 60)</label>
+    <input type="number" id="openSec" min="1" max="60" step="1" value="11">
+    <label>Door close run time (seconds, 1 to 60)</label>
+    <input type="number" id="closeSec" min="1" max="60" step="1" value="9">
+    <div class="hint" style="margin-top:4px;">How long the motor runs to open or close. Tune these so the door stops right where you want it.</div>
+    <div class="hint" style="margin-top:4px;">Shorter = faster response to Open/Close and schedule changes, but the battery drains faster. 15 is a good balance.</div>
+    <div id="manualFields">
+      <label>Open time</label>
+      <input type="time" id="openTime" value="07:00">
+      <label>Close time</label>
+      <input type="time" id="closeTime" value="20:00">
+    </div>
+    <button class="save-btn" id="btnSave" disabled>Save schedule</button>
+    <div id="activeStatus" class="hint">board is using: — unknown —</div>
+    <div class="hint">With the box checked, the door opens and closes at the offsets above from sunrise and sunset (Pacific time; range -60 to +60 min). Unchecked, it uses the open and close times above. The board picks up changes on its next check-in, up to one interval later.</div>
+  </div>
+
+</div>
+
+<script>
+const TOPIC_CMD = "coop/door/cmd";
+const TOPIC_STATUS = "coop/door/status";
+const TOPIC_AVAILABILITY = "coop/door/availability";
+const TOPIC_BATTERY = "coop/door/battery";
+const TOPIC_SETTINGS = "coop/door/settings";
+const TOPIC_SUNRISE = "coop/door/sun/sunrise";
+const TOPIC_SUNSET = "coop/door/sun/sunset";
+const TOPIC_ACTIVE = "coop/door/settings/active";
+
+let client = null;
+
+const connLamp = document.getElementById('connLamp');
+const connText = document.getElementById('connText');
+const doorStatus = document.getElementById('doorStatus');
+const btnOpen = document.getElementById('btnOpen');
+const btnClose = document.getElementById('btnClose');
+const connectBtn = document.getElementById('connectBtn');
+
+function setConnected(isConnected){
+  connLamp.classList.toggle('connected', isConnected);
+  connLamp.classList.toggle('disconnected', !isConnected);
+  connText.textContent = isConnected ? 'Connected to broker' : 'Not connected';
+  btnOpen.disabled = !isConnected;
+  btnClose.disabled = !isConnected;
+  document.getElementById('btnSave').disabled = !isConnected;
+}
+
+// ---- sunrise / sunset readout ----
+let sunriseTxt = null, sunsetTxt = null, openOffNow = 10, closeOffNow = 40, sunOnNow = true;
+function addMin(hhmm, delta){
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || '');
+  if (!m) return null;
+  let t = (parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + delta + 1440) % 1440;
+  return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+}
+function fmt12(hhmm){
+  if (!hhmm) return '—';
+  let [h, m] = hhmm.split(':').map(Number);
+  const ap = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return h + ':' + String(m).padStart(2, '0') + ' ' + ap;
+}
+function renderSun(){
+  const el = document.getElementById('sunStatus');
+  if (!sunriseTxt || !sunsetTxt) { el.textContent = 'sun: — not received yet —'; return; }
+  let text = 'sunrise ' + fmt12(sunriseTxt) + ' · sunset ' + fmt12(sunsetTxt);
+  if (sunOnNow) {
+    text += ' — opens ' + fmt12(addMin(sunriseTxt, openOffNow)) + ', closes ' + fmt12(addMin(sunsetTxt, closeOffNow));
+  }
+  el.textContent = text;
+}
+
+function toggleManual(){
+  const on = document.getElementById('sunEn').checked;
+  document.getElementById('openOff').disabled = !on;
+  document.getElementById('closeOff').disabled = !on;
+  document.getElementById('sunFields').style.opacity = on ? 1 : 0.4;
+  document.getElementById('openTime').disabled = on;
+  document.getElementById('closeTime').disabled = on;
+  document.getElementById('manualFields').style.opacity = on ? 0.4 : 1;
+}
+document.getElementById('sunEn').addEventListener('change', toggleManual);
+toggleManual();
+
+connectBtn.addEventListener('click', () => {
+  const url = document.getElementById('brokerUrl').value.trim();
+  const user = document.getElementById('mqttUser').value;
+  const pass = document.getElementById('mqttPass').value;
+
+  if (!url) { alert('Enter a broker WebSocket URL first.'); return; }
+  if (!user || !pass) { alert('HiveMQ Cloud requires a username and password.'); return; }
+
+  if (client) {
+    client.end(true);
+  }
+
+  const options = {
+    clientId: 'coop-web-' + Math.random().toString(16).slice(2, 8),
+    clean: true,
+    reconnectPeriod: 3000,
+  };
+  if (user) { options.username = user; options.password = pass; }
+
+  connText.textContent = 'Connecting...';
+  client = mqtt.connect(url, options);
+
+  client.on('connect', () => {
+    setConnected(true);
+    client.subscribe(TOPIC_STATUS);
+    client.subscribe(TOPIC_AVAILABILITY);
+    client.subscribe(TOPIC_BATTERY);
+    client.subscribe(TOPIC_SETTINGS);
+    client.subscribe(TOPIC_ACTIVE);
+    client.subscribe(TOPIC_SUNRISE);
+    client.subscribe(TOPIC_SUNSET);
+  });
+
+  client.on('reconnect', () => { connText.textContent = 'Reconnecting...'; });
+  client.on('close', () => setConnected(false));
+  client.on('error', (err) => { console.error(err); setConnected(false); });
+
+  client.on('message', (topic, message) => {
+    const msg = message.toString();
+    if (topic === TOPIC_STATUS) {
+      doorStatus.textContent = msg;
+    } else if (topic === TOPIC_AVAILABILITY) {
+      const el = document.getElementById('availStatus');
+      if (msg === 'ONLINE') {
+        el.textContent = 'board: awake';
+      } else if (msg.startsWith('OFFLINE|')) {
+        const parts = msg.split('|'); // ["OFFLINE", "slept HH:MM:SS", "wakes ~HH:MM:SS"]
+        el.textContent = 'board: asleep — ' + parts[1] + ', ' + parts[2];
+      } else {
+        el.textContent = 'board: asleep';
+      }
+    } else if (topic === TOPIC_SUNRISE) {
+      sunriseTxt = msg; renderSun();
+    } else if (topic === TOPIC_SUNSET) {
+      sunsetTxt = msg; renderSun();
+    } else if (topic === TOPIC_SETTINGS || topic === TOPIC_ACTIVE) {
+      const p = msg.split('|'); // ["ver", "1|0", "HH:MM", "HH:MM"]
+      if (topic === TOPIC_ACTIVE && p.length >= 6) {
+        sunOnNow = (p[1] === '1');
+        openOffNow = parseInt(p[4], 10) || 0;
+        closeOffNow = parseInt(p[5], 10) || 0;
+        renderSun();
+      }
+      if (p.length >= 4) {
+        if (topic === TOPIC_SETTINGS) {
+          // fill the form with the last saved schedule
+          document.getElementById('sunEn').checked = (p[1] === '1');
+          document.getElementById('openTime').value = p[2];
+          document.getElementById('closeTime').value = p[3];
+          if (p.length >= 6) {
+            document.getElementById('openOff').value = p[4];
+            document.getElementById('closeOff').value = p[5];
+          }
+          if (p.length >= 7) document.getElementById('checkMin').value = p[6];
+          if (p.length >= 9) {
+            document.getElementById('openSec').value = p[7];
+            document.getElementById('closeSec').value = p[8];
+          }
+          toggleManual();
+        } else {
+          document.getElementById('activeStatus').textContent = 'board is using: ' +
+            (p[1] === '1'
+              ? 'sunrise/sunset (open ' + (p.length >= 6 ? p[4] : '10') + ' min, close ' + (p.length >= 6 ? p[5] : '40') + ' min from them)'
+              : 'open ' + p[2] + ', close ' + p[3]) +
+            (p.length >= 7 ? '; checks in every ' + p[6] + ' min' : '') +
+            (p.length >= 9 ? '; door runs ' + p[7] + ' s up, ' + p[8] + ' s down' : '');
+        }
+      }
+    } else if (topic === TOPIC_BATTERY) {
+      const el = document.getElementById('battStatus');
+      const parts = msg.split('|'); // ["72", "3.91"] = percent | volts
+      const pct = parseInt(parts[0], 10);
+      if (isNaN(pct)) {
+        el.textContent = 'battery: — unknown (gauge not responding) —';
+        el.style.opacity = '.65';
+        el.style.color = '';
+        el.style.fontWeight = 'normal';
+      } else {
+        let text = 'battery: ~' + pct + '% (' + parts[1] + ' V)';
+        const low = pct <= 20;
+        if (low) text += ' — low, plug in USB-C soon';
+        el.textContent = text;
+        el.style.opacity = low ? '1' : '.65';
+        el.style.color = low ? 'var(--stop-red)' : '';
+        el.style.fontWeight = low ? 'bold' : 'normal';
+      }
+    }
+  });
+});
+
+document.getElementById('btnSave').addEventListener('click', () => {
+  if (!client) return;
+  const sun = document.getElementById('sunEn').checked ? '1' : '0';
+  const ot = document.getElementById('openTime').value || '07:00';
+  const ct = document.getElementById('closeTime').value || '20:00';
+  const clamp = (v, d) => { v = parseInt(v, 10); return isNaN(v) ? d : Math.max(-60, Math.min(60, v)); };
+  const oo = clamp(document.getElementById('openOff').value, 10);
+  const co = clamp(document.getElementById('closeOff').value, 40);
+  document.getElementById('openOff').value = oo;
+  document.getElementById('closeOff').value = co;
+  const checkMin = Math.max(1, Math.min(60, parseInt(document.getElementById('checkMin').value, 10) || 15));
+  document.getElementById('checkMin').value = checkMin;
+  const secClamp = (id, d) => { const v = Math.max(1, Math.min(60, parseInt(document.getElementById(id).value, 10) || d)); document.getElementById(id).value = v; return v; };
+  const openSec = secClamp('openSec', 11);
+  const closeSec = secClamp('closeSec', 9);
+  const ver = Math.floor(Date.now() / 1000);
+  client.publish(TOPIC_SETTINGS, ver + '|' + sun + '|' + ot + '|' + ct + '|' + oo + '|' + co + '|' + checkMin + '|' + openSec + '|' + closeSec, { retain: true });
+  document.getElementById('activeStatus').textContent = 'saved — waiting for the board\'s next check-in...';
+});
+
+btnOpen.addEventListener('click', () => client && client.publish(TOPIC_CMD, 'OPEN', { retain: true }));
+btnClose.addEventListener('click', () => client && client.publish(TOPIC_CMD, 'CLOSE', { retain: true }));
+</script>
+
+</body>
+</html>
